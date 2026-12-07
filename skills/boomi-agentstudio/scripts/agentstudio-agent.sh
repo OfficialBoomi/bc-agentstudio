@@ -15,6 +15,17 @@ Subcommands:
   get <agent-id>
   create --body <file.json>            POST the JSON file verbatim
   update <agent-id> --body <file.json> PUT the JSON file verbatim
+  export <agent-id> [--package <package-id>] --out <dir>
+                                       Save the export ZIP to <dir> and unzip it there
+  import --file <config.yaml>          Create a new agent from an exported YAML
+
+export writes <dir>/<agent-id>.zip (or <agent-id>-<package-id>.zip with
+--package, exporting that package's snapshot instead of the current definition),
+extracts it into a same-named folder beside the ZIP when `unzip` is available,
+and prints the file paths.
+
+import always creates a new agent (and its tools and sources); it never
+overwrites one. Prints the response with the new agent, tool, and source IDs.
 
 --status is case-insensitive. --has-active-deployments filters to agents that
 have at least one active deployment.
@@ -100,6 +111,70 @@ case "$sub" in
     op="agent-update"
     agentstudio_api -X PUT -H "Content-Type: application/json" -H "Accept: application/json" \
       --data-binary "@$body" "$(agentstudio_design_url "agents/${id}")"
+    ;;
+  export)
+    id=""; package=""; out=""
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --package) package="$2"; shift 2;;
+        --out)     out="$2"; shift 2;;
+        -*) echo "Unknown arg: $1" >&2; exit 1;;
+        *) id="$1"; shift;;
+      esac
+    done
+    [[ -z "$id" ]] && { echo "Need <agent-id>" >&2; exit 1; }
+    [[ -z "$out" ]] && { echo "Need --out <dir>" >&2; exit 1; }
+    if [[ -n "$package" ]]; then
+      endpoint="agents/${id}/packages/${package}/export"; zip_path="${out%/}/${id}-${package}.zip"
+    else
+      endpoint="agents/${id}/export"; zip_path="${out%/}/${id}.zip"
+    fi
+    op="agent-export"
+    download="$_AGENTSTUDIO_TMPDIR/export.zip"
+    AGENTSTUDIO_RESPONSE_FILE="$download"
+    agentstudio_api -X POST -H "Accept: application/zip, application/json" \
+      "$(agentstudio_design_url "$endpoint")"
+    AGENTSTUDIO_RESPONSE_FILE=""
+    # Errors can arrive as JSON, even on a 2xx.
+    if (( RESPONSE_CODE < 200 || RESPONSE_CODE >= 300 )) || [[ "$(head -c 2 "$download")" != "PK" ]]; then
+      RESPONSE_BODY="$(cat "$download")"
+      log_activity "$op" "fail" "$RESPONSE_CODE"
+      fail_http
+    fi
+    mkdir -p "$out"
+    mv "$download" "$zip_path"
+    log_activity "$op" "success" "$RESPONSE_CODE"
+    echo "$zip_path"
+    if command -v unzip &>/dev/null; then
+      unzip -o -q "$zip_path" -d "${zip_path%.zip}"
+      unzip -Z1 "$zip_path" | while IFS= read -r f; do echo "${zip_path%.zip}/$f"; done
+    else
+      echo "NOTE: unzip not found; extract $zip_path to reach the YAML for import." >&2
+    fi
+    exit 0
+    ;;
+  import)
+    file=""
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --file) file="$2"; shift 2;;
+        *) echo "Unknown arg: $1" >&2; exit 1;;
+      esac
+    done
+    [[ -z "$file" ]] && { echo "Need --file <config.yaml>" >&2; exit 1; }
+    [[ -f "$file" ]] || { echo "ERROR: file not found: $file" >&2; exit 1; }
+    case "$file" in
+      *.zip) echo "ERROR: pass the YAML extracted from the export ZIP, not the ZIP." >&2; exit 1;;
+      *\"*|*\\*) echo "ERROR: --file path must not contain a double quote or backslash." >&2; exit 1;;
+    esac
+    op="agent-import"
+    agentstudio_api -X POST -H "Accept: application/json" \
+      -F "import_config=@\"${file}\"" "$(agentstudio_design_url "agents/import")"
+    # Import errors can arrive on a 2xx.
+    if [[ "$RESPONSE_BODY" =~ ^[[:space:]]*\{[[:space:]]*\"success\"[[:space:]]*:[[:space:]]*false ]]; then
+      log_activity "$op" "fail" "$RESPONSE_CODE"
+      fail_http
+    fi
     ;;
   *) usage >&2; exit 1;;
 esac

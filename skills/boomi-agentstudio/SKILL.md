@@ -7,7 +7,7 @@ description: Builds and runs Boomi Agentstudio AI agents (the Agent Garden APIs)
 
 ## Scope
 
-In: read agents, tools, sources, packages, deployments, and environments; author agents (`create`, `update`); author tools (`create`, `update`, `install`, `uninstall` — Prompt, OpenAPI, Integration, Hub); author MCP-server sources (`discover`, `create`, `update`); package and deploy an agent (`package-create`, `deploy`); invoke a deployed agent and continue the conversation (`session`); register custom agents, describe them with LLMs, tasks, tools, and guardrails, and send their metrics to Agent Control Tower (`act`).
+In: read agents, tools, sources, packages, deployments, and environments; author agents (`create`, `update`); export and import agents (`export`, `import`); author tools (`create`, `update`, `install`, `uninstall` — Prompt, OpenAPI, Integration, Hub); author MCP-server sources (`discover`, `create`, `update`); package and deploy an agent (`package-create`, `deploy`); invoke a deployed agent and continue the conversation (`session`); register custom agents, describe them with LLMs, tasks, tools, and guardrails, and send their metrics to Agent Control Tower (`act`).
 
 Out: deleting anything (no delete path exists in this skill); creating MCP or Application tools directly — MCP tools come from their source (see **Authoring an MCP-server source**) and Application tools are Boomi-managed and read-only. Application and `acp_source` sources are read-only — the Design API exposes source writes only for MCP servers. Building Boomi integration processes belongs to `boomi-integration` — an Integration-type tool merely references a process that already exists there.
 
@@ -200,6 +200,12 @@ The Platform console enforces a maximum length on each of these authoring fields
 | Word-filter word | each string in `policies[].configuration.words[]` | 50 |
 | Regex pattern | `policies[].configuration.pattern` (type `regex_pattern`) | 100 |
 
+## Exporting and importing an agent
+
+`agent export` saves an agent (or one package snapshot) as a ZIP of YAML + PDF; `agent import` creates a new agent, with new copies of its tools and sources, from that YAML. Imported tools must be activated per type before the agent can be packaged, and credentials are not exported.
+
+- [references/agent_export_import.md](references/agent_export_import.md) — Use when: exporting or importing an agent, copying an agent to another account, or activating an imported agent's tools.
+
 ## Packaging and deploying an agent
 
 Making an agent runnable is two steps on the Design API, both in `agentstudio-deployment.sh`:
@@ -290,7 +296,7 @@ Two more optional fields:
 
 **Finding un-imported tools.** A server's `available_tools[]` (with the `available` count, in the response's `tool_counts`) lists tools the server exposes but hasn't imported — but both populate **only** in a `create`, `update`, or `discover` response. A plain `source mcp-servers <id>` read always reports `available: 0`, so re-run `source discover` to see what a saved server still offers, then `source update` to import by name.
 
-**MCP tools import as `ACTIVE`.** Imported tools come back `ACTIVE`, not `DRAFT` — there is no separate install step for MCP tools, so they satisfy the all-tools-`ACTIVE` packaging precondition immediately.
+**MCP tools import as `ACTIVE`.** Tools imported by `source create`/`update` come back `ACTIVE`, not `DRAFT` — there is no separate install step for MCP tools, so they satisfy the all-tools-`ACTIVE` packaging precondition immediately. MCP tools copied by `agent import` arrive `STALE` instead — see [references/agent_export_import.md](references/agent_export_import.md).
 
 ## Authoring tools
 
@@ -473,7 +479,7 @@ All scripts support `--help` (or run with no args) for usage. They emit the raw 
 
 - `scripts/agentstudio-common.sh` — sourced helper library.
 - `scripts/agentstudio-env-check.sh` — verify `.env` and reach the Design API.
-- `scripts/agentstudio-agent.sh` — `list | get | create | update` (`list` filters by `--search`, `--status`, and `--has-active-deployments` — agents ready to `session invoke`)
+- `scripts/agentstudio-agent.sh` — `list | get | create | update | export | import` (`export` saves and unzips the export ZIP, `--package` for a package snapshot; `import` takes the extracted YAML; `list` filters by `--search`, `--status`, and `--has-active-deployments` — agents ready to `session invoke`)
 - `scripts/agentstudio-tool.sh` — `list | get | create | update | install | uninstall` (by `--type`, case-insensitive; `list`/`get` cover all types — `get` all but Application; `create`/`update`/`install`/`uninstall` cover Prompt, OpenAPI, Integration, Hub; `list` filters by `--type`, `--status` (a `tool_status` — e.g. `DRAFT` to find not-yet-installed tools), `--source-id`, `--application-name`, and `--search`)
 - `scripts/agentstudio-source.sh` — `list | get | mcp-servers | discover | create | update` (write subcommands apply to MCP-server sources only; `list` filters by `--type` MCPServer/acp_source/Application, `--status`, `--search`, `--page`, and elides base64 `application_icon` values by default — `--icons` keeps them, `get` returns the full icon)
 - `scripts/agentstudio-deployment.sh` — `environments | packages | deployments | package-create | deploy` (`environments` filters by `--classification PRODUCTION|TEST`, `--status ATTACHED|DETACHED`, and `--source AGENT_GARDEN|INTEGRATION` (`AGENT_GARDEN` = the deployable ones); `deployments` filters server-side by `--search`, `--status ACTIVE|DISABLED`, `--mode conversational|structured`, `--agent`, `--runtime`, `--page`, and is always scoped to `AGENTSTUDIO_ENVIRONMENT_ID`; `deploy` and `package-create --deploy` target `AGENTSTUDIO_ENVIRONMENT_ID` from `.env` — never an inline environment ID)

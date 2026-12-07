@@ -255,6 +255,7 @@ curl_cfg() {
 }
 
 # Sets RESPONSE_BODY and RESPONSE_CODE. Always Basic auth with Platform creds.
+# With AGENTSTUDIO_RESPONSE_FILE set, the raw body is written there instead.
 RESPONSE_BODY=""
 RESPONSE_CODE=""
 agentstudio_api() {
@@ -315,8 +316,14 @@ _agentstudio_curl() {
         "$@")
   rc=$?
   set -e
-  RESPONSE_BODY=$(cat "$tmpfile")
-  rm -f "$tmpfile"
+  # Binary responses (e.g. ZIP) are kept on disk; RESPONSE_BODY stays empty.
+  if [[ -n "${AGENTSTUDIO_RESPONSE_FILE:-}" ]]; then
+    mv "$tmpfile" "$AGENTSTUDIO_RESPONSE_FILE"
+    RESPONSE_BODY=""
+  else
+    RESPONSE_BODY=$(cat "$tmpfile")
+    rm -f "$tmpfile"
+  fi
 
   if (( rc != 0 )) || [[ -z "$RESPONSE_CODE" || "$RESPONSE_CODE" == "000" ]]; then
     # Pull the request URL out of the args so the hint can name the offending host.

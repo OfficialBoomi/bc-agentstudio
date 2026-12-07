@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.48
+
+- Update README disclaimer
+
+
+## 0.1.47
+
+- Add agent export (current definition or package snapshot) and import
+
+
 ## 0.1.46
 
 - Register an agent's LLMs, tasks, tools, and guardrails in Agent Control Tower (`agentstudio-act.sh register | update | unlink`)
